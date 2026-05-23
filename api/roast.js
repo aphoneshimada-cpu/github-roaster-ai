@@ -1,21 +1,26 @@
-const axios = require('axios');
-
 const MIMO_API_KEY = process.env.MIMO_API_KEY;
 const MIMO_API_URL = process.env.MIMO_API_URL || 'https://api.xiaomimimo.com';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
 const isApiKeyValid = MIMO_API_KEY && MIMO_API_KEY.length > 10 && !MIMO_API_KEY.includes('your_');
 
+async function ghFetch(url) {
+  const headers = { 'User-Agent': 'github-roaster-ai', Accept: 'application/vnd.github+json' };
+  if (GITHUB_TOKEN) headers.Authorization = `token ${GITHUB_TOKEN}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const err = new Error(`GitHub ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 async function fetchGitHubProfile(username) {
-  const headers = GITHUB_TOKEN ? { Authorization: `token ${GITHUB_TOKEN}` } : {};
-
-  const [profileRes, reposRes] = await Promise.all([
-    axios.get(`https://api.github.com/users/${username}`, { headers }),
-    axios.get(`https://api.github.com/users/${username}/repos?sort=updated&per_page=10`, { headers }),
+  const [profile, repos] = await Promise.all([
+    ghFetch(`https://api.github.com/users/${username}`),
+    ghFetch(`https://api.github.com/users/${username}/repos?sort=updated&per_page=10`),
   ]);
-
-  const profile = profileRes.data;
-  const repos = reposRes.data;
 
   const languages = {};
   let totalStars = 0;
@@ -59,9 +64,13 @@ async function roastWithMIMO(profile) {
   const prompt = buildRoastPrompt(profile);
 
   try {
-    const response = await axios.post(
-      `${MIMO_API_URL}/v1/chat/completions`,
-      {
+    const res = await fetch(`${MIMO_API_URL}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${MIMO_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
         model: 'mimo-chat',
         messages: [
           { role: 'system', content: 'You are a witty, sarcastic developer who roasts GitHub profiles. Be brutally funny but never cruel about personal traits. Focus on code habits, repo names, and dev clichés. Keep it under 200 words. Use emojis sparingly.' },
@@ -69,19 +78,22 @@ async function roastWithMIMO(profile) {
         ],
         temperature: 0.9,
         max_tokens: 500,
-      },
-      {
-        headers: { Authorization: `Bearer ${MIMO_API_KEY}`, 'Content-Type': 'application/json' },
-        timeout: 25000,
-      }
-    );
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
 
+    if (!res.ok) {
+      console.error('MiMo API non-200:', res.status);
+      return demoRoast(profile);
+    }
+
+    const data = await res.json();
     return {
-      roast: response.data.choices[0].message.content,
+      roast: data.choices[0].message.content,
       mode: 'mimo',
     };
   } catch (err) {
-    console.error('MiMo API error:', err.response?.status, err.response?.data || err.message);
+    console.error('MiMo API error:', err.message);
     return demoRoast(profile);
   }
 }
@@ -193,10 +205,10 @@ module.exports = async (req, res) => {
       powered_by: 'Xiaomi MiMo',
     });
   } catch (err) {
-    if (err.response?.status === 404) {
+    if (err.status === 404) {
       return res.status(404).json({ error: `GitHub user "${username}" not found` });
     }
-    if (err.response?.status === 403) {
+    if (err.status === 403) {
       return res.status(429).json({ error: 'GitHub rate limit hit. Try again in a few minutes.' });
     }
     console.error('Roast error:', err.message);

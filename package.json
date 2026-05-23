@@ -2,24 +2,14 @@
   "name": "github-roaster-ai",
   "version": "1.0.0",
   "description": "Roast any GitHub profile with AI. Powered by Xiaomi MiMo.",
-  "main": "api/index.js",
+  "main": "api/roast.js",
   "scripts": {
     "dev": "vercel dev",
-    "start": "node api/index.js"
+    "start": "node api/roast.js"
   },
-  "keywords": [
-    "github",
-    "ai",
-    "roast",
-    "mimo",
-    "xiaomi",
-    "developer-tools"
-  ],
+  "keywords": ["github", "ai", "roast", "mimo", "xiaomi", "developer-tools"],
   "author": "Landcat",
   "license": "MIT",
-  "dependencies": {
-    "axios": "^1.6.0"
-  },
   "engines": {
     "node": "20.x"
   }
